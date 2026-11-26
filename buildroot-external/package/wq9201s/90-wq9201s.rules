@@ -1,0 +1,7 @@
+# Load the WQ9201S driver when its SDIO "DTOP" function appears. Before the
+# firmware is downloaded the chip reports SDIO class codes that don't match
+# the driver's ID table, so modalias autoloading doesn't trigger. HAOS drops
+# /usr/lib/modules-load.d, so load it from udev instead. hci_uart provides
+# the H4 line discipline for wq9201s-bluetooth.service.
+ACTION=="add", SUBSYSTEM=="sdio", ATTR{vendor}=="0x0297", ATTR{device}=="0x5348", \
+	RUN{builtin}+="kmod load wq_wlan hci_uart"

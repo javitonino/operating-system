@@ -1,0 +1,18 @@
+[Unit]
+Description=Attach WQ9201S Bluetooth (H4 on UART4)
+# wq_wlan downloads the Bluetooth firmware over SDIO before it registers
+# wlan0, so the UART side only answers once wlan0 exists.
+Wants=sys-subsystem-net-devices-wlan0.device
+After=sys-subsystem-net-devices-wlan0.device dev-ttyS4.device
+
+[Service]
+Type=simple
+# No hardware flow control: with RTS/CTS the controller never answers.
+# hciattach rather than btattach: a wrong first exchange can lock the chip
+# out of H4 until the next reboot.
+ExecStart=/usr/bin/hciattach -n -s 1500000 /dev/ttyS4 any 1500000 noflow
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=haos-hardware.target

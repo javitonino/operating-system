@@ -6,6 +6,12 @@ Subject: [PATCH] arm64: dts: rockchip: add Seeed reComputer RK3576 Module Dev Ki
 Derived from the Armbian rk3576-recomputer-devkit.dts, adapted to the
 module dev kit using Seeed's vendor device tree: eMMC on sdhci, single
 GMAC, no PCA9535 expander, RTC/EEPROM on i2c2, codec and FUSB302 on i2c5.
+
+The WQ9201S Wi-Fi/Bluetooth combo is described with mmc-pwrseq-simple on
+the SDIO controller (no SDR104: needs dw_mmc v2 tuning, not in 6.18) and
+UART4 for Bluetooth H4 without RTS/CTS. The BT reset and wake lines are
+held high by GPIO hogs, as there is no mainline rfkill driver for them.
+
 The fan needs the RK3576 PWMv4 patches (0002-0004). Its lowest cooling
 level is 1 rather than 0: when PWMv4 is disabled the output keeps its
 last level, so disabling it at speed 0 can leave the fan at full speed.
@@ -22,7 +28,7 @@ last level, so disabling it at speed 0 can leave the fan at full speed.
  dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3582-radxa-e52c.dtb
 --- a/arch/arm64/boot/dts/rockchip/rk3576-recomputer-module-devkit.dts
 +++ b/arch/arm64/boot/dts/rockchip/rk3576-recomputer-module-devkit.dts
-@@ -0,0 +1,1044 @@
+@@ -0,0 +1,1101 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 +/*
 + * Seeed Studio reComputer RK3576 Module Dev Kit (module + IO board).
@@ -129,6 +135,13 @@ last level, so disabling it at speed 0 can leave the fan at full speed.
 +		pulses-per-revolution = <4>;
 +		pwms = <&pwm2_8ch_7 0 60000 0>;
 +		#cooling-cells = <2>;
++	};
++
++	/* WQ9201S Wi-Fi/Bluetooth power and reset */
++	sdio_pwrseq: sdio-pwrseq {
++		compatible = "mmc-pwrseq-simple";
++		post-power-on-delay-ms = <200>;
++		reset-gpios = <&gpio1 RK_PC6 GPIO_ACTIVE_LOW>;
 +	};
 +
 +	vcc12v_dcin: regulator-vcc12v-dcin {
@@ -291,6 +304,26 @@ last level, so disabling it at speed 0 can leave the fan at full speed.
 +		gpios = <RK_PC3 GPIO_ACTIVE_HIGH>;
 +		output-high;
 +		line-name = "usb_hub_reset";
++	};
++};
++
++/*
++ * WQ9201S Bluetooth reset and wake. No mainline driver manages them (the
++ * vendor kernel uses Rockchip's rfkill-bt), so hold them in the "on" state.
++ */
++&gpio1 {
++	bt-reset-hog {
++		gpio-hog;
++		gpios = <RK_PC7 GPIO_ACTIVE_HIGH>;
++		output-high;
++		line-name = "bt_reset";
++	};
++
++	bt-wake-hog {
++		gpio-hog;
++		gpios = <RK_PD4 GPIO_ACTIVE_HIGH>;
++		output-high;
++		line-name = "bt_wake";
 +	};
 +};
 +
@@ -964,6 +997,26 @@ last level, so disabling it at speed 0 can leave the fan at full speed.
 +	status = "okay";
 +};
 +
++/*
++ * WQ9201S Wi-Fi. SDR104 is left out: RK3576 dw_mmc needs the v2 tuning
++ * support (not in mainline 6.18) for UHS modes.
++ */
++&sdio {
++	bus-width = <4>;
++	cap-sd-highspeed;
++	cap-sdio-irq;
++	disable-wp;
++	keep-power-in-suspend;
++	max-frequency = <50000000>;
++	mmc-pwrseq = <&sdio_pwrseq>;
++	no-mmc;
++	no-sd;
++	non-removable;
++	pinctrl-names = "default";
++	pinctrl-0 = <&sdmmc1m0_bus4 &sdmmc1m0_clk &sdmmc1m0_cmd>;
++	status = "okay";
++};
++
 +&sdmmc {
 +	bus-width = <4>;
 +	cap-mmc-highspeed;
@@ -1004,6 +1057,16 @@ last level, so disabling it at speed 0 can leave the fan at full speed.
 +&uart0 {
 +	pinctrl-0 = <&uart0m0_xfer>;
 +	pinctrl-names = "default";
++	status = "okay";
++};
++
++/*
++ * WQ9201S Bluetooth, H4 at 1.5 Mbaud. Without RTS/CTS: with hardware flow
++ * control the controller never answers.
++ */
++&uart4 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&uart4m1_xfer>;
 +	status = "okay";
 +};
 +

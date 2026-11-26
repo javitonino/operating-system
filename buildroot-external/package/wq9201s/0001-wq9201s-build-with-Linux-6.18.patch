@@ -1,0 +1,207 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Javier Torres <javier.torres@nabucasa.com>
+Date: Thu, 26 Nov 2026 12:14:55 +0100
+Subject: [PATCH] wq9201s: build with Linux 6.18
+
+Port the WQ9201S driver (2.2.3.94) from Linux 6.1 to 6.18:
+
+- wq_kcompat.h (force-included): del_timer*() and from_timer() renames
+  (6.16), hrtimer_init() -> hrtimer_setup() (6.13).
+- cfg80211: set_monitor_channel/set_wiphy_params/set_tx_power/
+  get_tx_power gained net_device/radio_idx/link_id parameters, and
+  cfg80211_rx_spurious_frame()/rx_unexpected_4addr_frame() a link_id.
+- MODULE_IMPORT_NS() takes a string literal since 6.13.
+- coex_msg_t.data: flexible array instead of [0] (FORTIFY_SOURCE).
+- Build with -fstrict-flex-arrays=2 so the remaining trailing [0]
+  arrays don't trigger runtime field-spanning memcpy warnings.
+
+Version guards are only checked against 6.1 and 6.18.
+---
+--- a/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/fullmac/rwnx_main.c
++++ b/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/fullmac/rwnx_main.c
+@@ -4474,6 +4474,9 @@
+ }
+ 
+ static int rwnx_cfg80211_set_monitor_channel(struct wiphy *wiphy,
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	struct net_device *dev,
++#endif
+ 	struct cfg80211_chan_def *chandef)
+ {
+ 	u8 org_band;
+@@ -4553,7 +4556,11 @@
+  *	have changed. The actual parameter values are available in
+  *	struct wiphy. If returning an error, no value should be changed.
+  */
+-static int rwnx_cfg80211_set_wiphy_params(struct wiphy *wiphy, u32 changed)
++static int rwnx_cfg80211_set_wiphy_params(struct wiphy *wiphy,
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++					  int radio_idx,
++#endif
++					  u32 changed)
+ {
+ 	return 0;
+ }
+@@ -4567,6 +4574,9 @@
+  */
+ static int rwnx_cfg80211_set_tx_power(struct wiphy *wiphy,
+ 				      struct wireless_dev *wdev,
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++				      int radio_idx,
++#endif
+ 				      enum nl80211_tx_power_setting type,
+ 				      int mbm)
+ {
+@@ -4601,6 +4611,10 @@
+  */
+ static int rwnx_cfg80211_get_tx_power(struct wiphy *wiphy,
+ 				      struct wireless_dev *wdev,
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++				      int radio_idx,
++				      unsigned int link_id,
++#endif
+ 				      int *dbm)
+ {
+ 	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+--- a/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/fullmac/rwnx_rx.c
++++ b/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/fullmac/rwnx_rx.c
+@@ -1694,6 +1694,9 @@
+ 		rwnx_vif = rwnx_rx_get_vif(rwnx_hw, hw_rxhdr->flags_vif_idx);
+ 		if (rwnx_vif) {
+ 			cfg80211_rx_spurious_frame(rwnx_vif->ndev, hdr->addr2,
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++						   -1,
++#endif
+ 						   GFP_ATOMIC);
+ 		}
+ 
+@@ -1758,6 +1761,9 @@
+ 				    !rwnx_vif->use_4addr) {
+ 					cfg80211_rx_unexpected_4addr_frame(
+ 						rwnx_vif->ndev, sta->mac_addr,
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++						-1,
++#endif
+ 						GFP_ATOMIC);
+ 				}
+ 			}
+--- a/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/fullmac/rwnx_rx_ll.c
++++ b/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/fullmac/rwnx_rx_ll.c
+@@ -1013,7 +1013,11 @@
+ 						   hw_rxhdr->flags_vif_idx);
+ 			if (rwnx_vif) {
+ 				cfg80211_rx_spurious_frame(
+-					rwnx_vif->ndev, hdr->addr2, GFP_ATOMIC);
++					rwnx_vif->ndev, hdr->addr2,
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++					-1,
++#endif
++					GFP_ATOMIC);
+ 			}
+ 
+ 			dev_kfree_skb(skb);
+--- a/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/ipc/hif/pcie/pcie.c
++++ b/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/ipc/hif/pcie/pcie.c
+@@ -2994,8 +2994,12 @@
+ MODULE_DESCRIPTION("Driver support for WuQi 802.11ax WLAN PCIe devices");
+ MODULE_LICENSE("Dual BSD/GPL");
+ #ifdef MODULE_IMPORT_NS
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
++MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
++#else
+ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+ #endif
++#endif
+ 
+ u8 wq_pcie_get_link_speed(struct pci_dev *pdev)
+ {
+--- a/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/ipc/hif/sdio/sdio.c
++++ b/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/ipc/hif/sdio/sdio.c
+@@ -2116,5 +2116,9 @@
+ MODULE_DESCRIPTION("Driver support for WuQi 802.11ax WLAN SDIO devices");
+ MODULE_LICENSE("Dual BSD/GPL");
+ #ifdef MODULE_IMPORT_NS
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
++MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
++#else
+ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+ #endif
++#endif
+--- a/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/ipc/hif/usb/usb.c
++++ b/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/ipc/hif/usb/usb.c
+@@ -1531,5 +1531,9 @@
+ MODULE_DESCRIPTION("Driver support for WuQi 802.11ax WLAN USB devices");
+ MODULE_LICENSE("Dual BSD/GPL");
+ #ifdef MODULE_IMPORT_NS
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
++MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
++#else
+ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+ #endif
++#endif
+--- a/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/Makefile
++++ b/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/Makefile
+@@ -211,9 +211,15 @@
+ 
+ # 6.12+ kbuild enables these by default (CONFIG_WERROR); legacy vendor code trips them
+ ccflags-y += -Wno-missing-prototypes -Wno-missing-declarations -Wno-old-style-declaration
++# The driver (and firmware ABI headers) use trailing data[0] arrays; 6.5+
++# builds with -fstrict-flex-arrays=3, so FORTIFY_SOURCE sees them as size 0
++# and warns on every memcpy into them. Level 2 treats [0] as flexible again.
++ccflags-y += -fstrict-flex-arrays=2
+ 
+ # include files
+ ccflags-y += -I$(src)
++# timer/hrtimer API renames for newer kernels
++ccflags-y += -include $(src)/wq_kcompat.h
+ ccflags-y += -I$(src)/$(SRC_COMMON)
+ # copy of $(SRC_COMMON) for smoke_build or released SDK
+ ccflags-y += -I$(src)/$(shell basename $(SRC_COMMON))
+--- a/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/misc/coex.h
++++ b/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/misc/coex.h
+@@ -217,7 +217,7 @@
+ 
+ typedef struct coex_msg_s {
+ 	uint8_t msg_id;
+-	uint8_t data[0];
++	uint8_t data[];	/* flexible array: data[0] trips FORTIFY_SOURCE */
+ } __attribute((packed)) coex_msg_t;
+ 
+ // 前向声明
+--- a/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/wq_kcompat.h
++++ b/wq9201s-wifi-bt-dkms/src/wifi/rwnx_drv/wq_kcompat.h
+@@ -0,0 +1,34 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Kernel API compatibility for building the WQ9201S driver on newer
++ * kernels. Force-included by the Makefile.
++ */
++#ifndef _WQ_KCOMPAT_H_
++#define _WQ_KCOMPAT_H_
++
++#include <linux/version.h>
++#include <linux/timer.h>
++#include <linux/hrtimer.h>
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
++/* del_timer*() and from_timer() were renamed and the old names removed */
++#define del_timer(t)		timer_delete(t)
++#define del_timer_sync(t)	timer_delete_sync(t)
++#define from_timer(var, cb, field) timer_container_of(var, cb, field)
++#endif
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
++/*
++ * hrtimer_init() is gone; hrtimer_setup() requires a callback. Use a
++ * placeholder: every caller assigns the real .function right after init.
++ */
++static inline enum hrtimer_restart wq_hrtimer_placeholder(struct hrtimer *t)
++{
++	return HRTIMER_NORESTART;
++}
++
++#define hrtimer_init(timer, clock, mode) \
++	hrtimer_setup(timer, wq_hrtimer_placeholder, clock, mode)
++#endif
++
++#endif /* _WQ_KCOMPAT_H_ */

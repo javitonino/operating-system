@@ -1,0 +1,10 @@
+config BR2_PACKAGE_WQ9201S
+	bool "WuQi WQ9201S SDIO Wi-Fi/Bluetooth"
+	depends on BR2_LINUX_KERNEL
+	select BR2_PACKAGE_BLUEZ5_UTILS_DEPRECATED # hciattach
+	help
+	  Driver, firmware and Bluetooth attach service for the WuQi
+	  WQ9201S Wi-Fi (SDIO) / Bluetooth (UART, H4) combo chip, as used
+	  on the Seeed reComputer RK3576 Module Dev Kit.
+
+	  https://github.com/seeed-studio/seeed_armbian_extension
